@@ -9,7 +9,9 @@ declare(strict_types=1);
 
 namespace MageObsidian\Search\Model\Fragment;
 
+use Magento\Framework\App\ObjectManager;
 use Magento\Framework\App\Request\Http as HttpRequest;
+use MageObsidian\ModernFrontend\Service\Theme\ObsidianThemeDetector;
 use MageObsidian\Search\Model\Config;
 
 /**
@@ -20,16 +22,24 @@ use MageObsidian\Search\Model\Config;
  */
 class Gate
 {
+    private readonly ObsidianThemeDetector $themeDetector;
+
     public function __construct(
         private readonly RequestFlag $requestFlag,
         private readonly Config $config,
         private readonly SectionPool $sectionPool,
-        private readonly HttpRequest $request
+        private readonly HttpRequest $request,
+        ?ObsidianThemeDetector $themeDetector = null
     ) {
+        $this->themeDetector = $themeDetector ?? ObjectManager::getInstance()->get(ObsidianThemeDetector::class);
     }
 
     public function isRequested(): bool
     {
+        if (!$this->themeDetector->isActive()) {
+            return false;
+        }
+
         return $this->requestFlag->consume()
             && $this->config->areFragmentsEnabled()
             && $this->sectionPool->isServable($this->request->getFullActionName());

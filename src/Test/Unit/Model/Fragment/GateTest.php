@@ -9,11 +9,14 @@ declare(strict_types=1);
 
 namespace MageObsidian\Search\Test\Unit\Model\Fragment;
 
+use Magento\Framework\App\ObjectManager;
 use Magento\Framework\App\Request\Http as HttpRequest;
+use MageObsidian\ModernFrontend\Service\Theme\ObsidianThemeDetector;
 use MageObsidian\Search\Model\Config;
 use MageObsidian\Search\Model\Fragment\Gate;
 use MageObsidian\Search\Model\Fragment\RequestFlag;
 use MageObsidian\Search\Model\Fragment\SectionPool;
+use Magento\Framework\ObjectManagerInterface;
 use PHPUnit\Framework\TestCase;
 
 class GateTest extends TestCase
@@ -41,6 +44,24 @@ class GateTest extends TestCase
         $this->assertFalse($this->gate(true, true, 'cms_index_index')->isRequested());
     }
 
+    public function testItStaysShutWithoutConsumingTheFlagOutsideAnObsidianTheme(): void
+    {
+        $flag = $this->createMock(RequestFlag::class);
+        $flag->expects($this->never())->method('consume');
+        $config = $this->createMock(Config::class);
+        $config->method('areFragmentsEnabled')->willReturn(true);
+
+        $gate = new Gate(
+            $flag,
+            $config,
+            new SectionPool(self::SECTIONS),
+            $this->request(self::ACTION),
+            $this->detector(false)
+        );
+
+        $this->assertFalse($gate->isRequested());
+    }
+
     /**
      * The parameter has to come off the request even on pages that will never be
      * served as fragments, or it leaks into every link they generate.
@@ -52,17 +73,37 @@ class GateTest extends TestCase
         $config = $this->createMock(Config::class);
         $config->method('areFragmentsEnabled')->willReturn(false);
 
-        (new Gate($flag, $config, new SectionPool(self::SECTIONS), $this->request(self::ACTION)))->isRequested();
+        (new Gate(
+            $flag,
+            $config,
+            new SectionPool(self::SECTIONS),
+            $this->request(self::ACTION),
+            $this->detector(true)
+        ))->isRequested();
     }
 
-    private function gate(bool $flagged, bool $enabled, string $actionName): Gate
+    private function gate(bool $flagged, bool $enabled, string $actionName, bool $obsidianTheme = true): Gate
     {
         $flag = $this->createMock(RequestFlag::class);
         $flag->method('consume')->willReturn($flagged);
         $config = $this->createMock(Config::class);
         $config->method('areFragmentsEnabled')->willReturn($enabled);
 
-        return new Gate($flag, $config, new SectionPool(self::SECTIONS), $this->request($actionName));
+        return new Gate(
+            $flag,
+            $config,
+            new SectionPool(self::SECTIONS),
+            $this->request($actionName),
+            $this->detector($obsidianTheme)
+        );
+    }
+
+    private function detector(bool $active): ObsidianThemeDetector
+    {
+        $detector = $this->createStub(ObsidianThemeDetector::class);
+        $detector->method('isActive')->willReturn($active);
+
+        return $detector;
     }
 
     private function request(string $actionName): HttpRequest
@@ -74,5 +115,31 @@ class GateTest extends TestCase
         $request->method('getFullActionName')->willReturn($actionName);
 
         return $request;
+    }
+
+    public function testResolvesTheThemeDetectorItselfWhenAnOlderCallerOmitsIt(): void
+    {
+        $this->objectManagerResolving($this->detector(false));
+        $flag = $this->createMock(RequestFlag::class);
+        $flag->expects($this->never())->method('consume');
+
+        $gate = new Gate(
+            $flag,
+            $this->createStub(Config::class),
+            new SectionPool(self::SECTIONS),
+            $this->request(self::ACTION)
+        );
+
+        $this->assertFalse($gate->isRequested());
+    }
+
+    private function objectManagerResolving(ObsidianThemeDetector $detector): void
+    {
+        $objectManager = $this->createMock(ObjectManagerInterface::class);
+        $objectManager->expects($this->once())
+            ->method('get')
+            ->with(ObsidianThemeDetector::class)
+            ->willReturn($detector);
+        ObjectManager::setInstance($objectManager);
     }
 }

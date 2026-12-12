@@ -238,6 +238,23 @@ describe("bindListingNavigator", () => {
         teardown();
     });
 
+    it("leaves a link to another origin alone even when it names a listing path", async () => {
+        document.body.innerHTML =
+            '<div data-obsidian-section="listing">' +
+            '<a id="foreign" href="https://evil.test/men/tops-men.html?color=59">Blue</a>' +
+            '<select id="foreign-sorter" data-nav-select>' +
+            '<option value="https://evil.test/men/tops-men.html?p=2" selected></option></select></div>';
+        harness = mount();
+
+        click("foreign");
+        document.getElementById("foreign-sorter")!.dispatchEvent(new Event("change", { bubbles: true }));
+        await settle();
+
+        expect(harness.fetch).not.toHaveBeenCalled();
+        expect(document.querySelector('[data-obsidian-section="listing"]')!.textContent).toBe("Blue");
+        teardown();
+    });
+
     it("leaves a modified click alone so open-in-new-tab keeps working", async () => {
         harness = mount();
 
@@ -273,6 +290,28 @@ describe("bindListingNavigator", () => {
         expect(harness.assign).toHaveBeenCalledWith(`${PAGE}?p=2`);
         expect(harness.pushState).not.toHaveBeenCalled();
         expect(events.recorded(listingEvent(MutationPhase.Failed))).toHaveLength(1);
+        teardown();
+    });
+
+    it("treats an answer that is not an object as a failure", async () => {
+        harness = mount(jsonResponse(null));
+
+        click("page-two");
+        await settle();
+
+        expect(harness.assign).toHaveBeenCalledWith(`${PAGE}?p=2`);
+        expect(events.recorded(listingEvent(MutationPhase.Failed))).toHaveLength(1);
+        teardown();
+    });
+
+    it("accepts an answer whose sections arrive as the empty list PHP sends", async () => {
+        harness = mount(jsonResponse({ sections: [] }));
+
+        click("page-two");
+        await settle();
+
+        expect(harness.pushState).toHaveBeenCalledWith({}, "", `${PAGE}?p=2`);
+        expect(events.recorded(listingEvent(MutationPhase.Failed))).toHaveLength(0);
         teardown();
     });
 
